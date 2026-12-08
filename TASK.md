@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Evidence reconciled to the published initial checkpoint and GitHub Actions run 47991675742.
+Updated: 2026-12-08. Evidence reconciled to published commit `76887f2085e1f618f70f03cc15f36ac096cfaad9` and GitHub Actions run 47993374225.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
