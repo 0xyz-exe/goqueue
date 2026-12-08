@@ -294,6 +294,41 @@ func TestRenewLeaseRequiresCurrentLiveOwnership(t *testing.T) {
 	}
 }
 
+func TestClaimQueueOnlyClaimsItsQueue(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	suffix := time.Now().UTC().Format("20060102150405.000000000")
+	queueA, queueB := "claim-scope-a-"+suffix, "claim-scope-b-"+suffix
+	for _, q := range []string{queueA, queueB} {
+		if err = store.CreateQueue(ctx, q, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		for _, q := range []string{queueA, queueB} {
+			_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, q)
+			_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, q)
+		}
+	}()
+	jobB, _, err := store.Submit(ctx, Submit{Queue: queueB, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.ClaimQueue(ctx, "scoped-worker", time.Minute, queueA); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("worker for queue A claimed queue B job: %v", err)
+	}
+	got, err := store.ClaimQueue(ctx, "scoped-worker", time.Minute, queueB)
+	if err != nil || got.ID != jobB.ID || got.Queue != queueB {
+		t.Fatalf("scoped claim=%+v err=%v", got, err)
+	}
+}
+
 func TestRecoverExpiredFinalizesAttemptAndDeadLettersExhaustion(t *testing.T) {
 	dsn := integrationDSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

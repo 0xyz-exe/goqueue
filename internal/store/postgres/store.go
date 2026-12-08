@@ -20,6 +20,13 @@ import (
 var ErrIdempotencyConflict = errors.New("idempotency key reused with different payload")
 var ErrNotFound = errors.New("job or queue not found")
 
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
 type Store struct{ pool *pgxpool.Pool }
 type Job struct {
 	ID          string          `json:"id"`
@@ -236,7 +243,7 @@ func (s *Store) claim(ctx context.Context, worker string, lease time.Duration, q
 		return Job{}, err
 	}
 	var j Job
-	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND ($1='' OR q.id=$1) AND j.attempts<j.max_attempts AND j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now() ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND ($1::text IS NULL OR q.id=$1) AND j.attempts<j.max_attempts AND j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now() ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, nilIfEmpty(queue)).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, pgx.ErrNoRows
 	}
@@ -326,7 +333,7 @@ func (s *Store) RecoverExpired(ctx context.Context, limit int, queue string, ret
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT j.id::text,j.worker_id,j.generation,j.attempts,j.max_attempts FROM jobs j WHERE j.status='running' AND ($2='' OR j.queue_id=$2) AND j.lease_expires_at<=now() ORDER BY j.lease_expires_at,j.id LIMIT $1 FOR UPDATE OF j SKIP LOCKED`, limit, queue)
+	rows, err := tx.Query(ctx, `SELECT j.id::text,j.worker_id,j.generation,j.attempts,j.max_attempts FROM jobs j WHERE j.status='running' AND ($2::text IS NULL OR j.queue_id=$2) AND j.lease_expires_at<=now() ORDER BY j.lease_expires_at,j.id LIMIT $1 FOR UPDATE OF j SKIP LOCKED`, limit, nilIfEmpty(queue))
 	if err != nil {
 		return 0, err
 	}
