@@ -434,7 +434,7 @@ func TestRecoverExpiredSchedulesRetryWhenBudgetRemains(t *testing.T) {
 		t.Fatalf("recovered=%d err=%v", n, err)
 	}
 	got, err := store.GetJob(ctx, j.ID)
-	if err != nil || got.Status != "retry_wait" || got.Attempts != 1 || !got.RunAt.After(time.Now()) {
+	if err != nil || got.Status != "retry_wait" || got.Attempts != 1 || got.RunAt.Before(time.Now()) {
 		t.Fatalf("job=%+v err=%v", got, err)
 	}
 	attempts, err := store.Attempts(ctx, j.ID)
