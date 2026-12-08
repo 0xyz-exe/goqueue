@@ -429,7 +429,7 @@ func TestRecoverExpiredSchedulesRetryWhenBudgetRemains(t *testing.T) {
 	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1`, j.ID); err != nil {
 		t.Fatal(err)
 	}
-	n, err := store.RecoverExpired(ctx, 10, queue, time.Millisecond, time.Second)
+	n, err := store.RecoverExpired(ctx, 10, queue, time.Minute, time.Minute)
 	if err != nil || n != 1 {
 		t.Fatalf("recovered=%d err=%v", n, err)
 	}
