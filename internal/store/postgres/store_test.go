@@ -4,9 +4,159 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
+
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
+
+func TestSubmitIdempotencyComparesCanonicalPayload(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "idempotency-" + time.Now().UTC().Format("20060102150405.000000000")
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+	}()
+	input := Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{"a":1,"b":2}`), MaxAttempts: 3, IdempotencyScope: "tenant", IdempotencyKey: "same"}
+	first, duplicate, err := store.Submit(ctx, input)
+	if err != nil || duplicate {
+		t.Fatalf("first submission: duplicate=%v err=%v", duplicate, err)
+	}
+	input.Payload = json.RawMessage(`{"b":2,"a":1}`)
+	second, duplicate, err := store.Submit(ctx, input)
+	if err != nil || !duplicate || second.ID != first.ID {
+		t.Fatalf("equivalent submission: job=%+v duplicate=%v err=%v", second, duplicate, err)
+	}
+	input.Payload = json.RawMessage(`{"a":9}`)
+	if _, _, err = store.Submit(ctx, input); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("conflicting payload: %v", err)
+	}
+}
+
+func TestConcurrentIdempotentSubmissionsReturnOneJob(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "idempotency-concurrent-" + time.Now().UTC().Format("20060102150405.000000000")
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+	}()
+	const n = 12
+	var wg sync.WaitGroup
+	ids := make(chan string, n)
+	errs := make(chan error, n)
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			job, _, submitErr := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{"value":1}`), IdempotencyScope: queue, IdempotencyKey: "same"})
+			if submitErr != nil {
+				errs <- submitErr
+				return
+			}
+			ids <- job.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	close(errs)
+	for submitErr := range errs {
+		t.Fatal(submitErr)
+	}
+	var first string
+	for id := range ids {
+		if first == "" {
+			first = id
+		} else if id != first {
+			t.Fatalf("concurrent submissions returned different jobs: %s, %s", first, id)
+		}
+	}
+	var count int
+	if err = store.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE queue_id=$1`, queue).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("job count=%d err=%v, want one", count, err)
+	}
+}
+
+func TestConcurrentClaimsNeverReturnTheSameJob(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "claim-concurrent-" + time.Now().UTC().Format("20060102150405.000000000")
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id LIKE $1`, queue+"-%")
+	}()
+	job, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 12
+	results := make(chan Job, n)
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			claimed, claimErr := store.Claim(ctx, fmt.Sprintf("%s-%d", queue, i), time.Minute)
+			if claimErr != nil {
+				errs <- claimErr
+				return
+			}
+			results <- claimed
+		}(i)
+	}
+	wg.Wait()
+	close(results)
+	close(errs)
+	for claimErr := range errs {
+		if !errors.Is(claimErr, pgx.ErrNoRows) {
+			t.Fatal(claimErr)
+		}
+	}
+	var claims []Job
+	for got := range results {
+		claims = append(claims, got)
+	}
+	if len(claims) != 1 || claims[0].ID != job.ID {
+		t.Fatalf("claims=%+v, want exactly one claim for %s", claims, job.ID)
+	}
+	attempts, err := store.Attempts(ctx, job.ID)
+	if err != nil || len(attempts) != 1 {
+		t.Fatalf("attempts=%+v err=%v", attempts, err)
+	}
+}
 
 func TestCompleteIsAtomicAndFenced(t *testing.T) {
 	dsn := integrationDSN(t)

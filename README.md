@@ -2,7 +2,7 @@
 
 GoQueue is an experimental self-hosted PostgreSQL-backed job queue and scheduler written in Go.
 
-> **Active development — not production-ready.** PostgreSQL migrations and store behavior are not yet verified against a running PostgreSQL instance. The in-memory worker pool is not connected to durable execution. See [TASK.md](TASK.md).
+> **Active development — not production-ready.** Goose migration and the existing PostgreSQL completion/rollback tests passed in GitHub Actions on the initial checkpoint. Additional claim and idempotency integration coverage is being added; those cases are not verified yet. The in-memory worker pool is not connected to durable execution. See [TASK.md](TASK.md).
 
 ## Implemented locally
 
