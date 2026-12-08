@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Published code commit `100f549618e5c63137b026f273c7543fd5840334` passed CI run [48002718756](https://github.com/0xyz-exe/goqueue/actions/runs/48002718756). The current local recovery increment is not yet published or CI-verified.
+Updated: 2026-12-08. Current code HEAD `8cca58fe907d3cb976ed29acdf6f7eee842a7123` passed exact-head CI run [48011818804](https://github.com/0xyz-exe/goqueue/actions/runs/48011818804): quality, PostgreSQL integration, and race. This evidence verifies queue-scoped claiming and expired-lease recovery only; broader M2 remains incomplete.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
@@ -23,23 +23,23 @@ Updated: 2026-12-08. Published code commit `100f549618e5c63137b026f273c7543fd584
 - PostgreSQL integration `TestFailAttemptPersistsRetryAndDeadLettersExhaustion` verifies persisted retry timestamp, premature-claim rejection, second attempt, exhaustion to dead-letter, sanitized attempt history, and no further claim. Exact-head CI run [47998229895](https://github.com/0xyz-exe/goqueue/actions/runs/47998229895) passed quality, PostgreSQL migration/integration, and race jobs.
 - At this checkpoint, failure finalization was store-level; the later durable runtime is verified at commit `100f549618e5c63137b026f273c7543fd5840334`. DLQ replay and process-level proof remain pending.
 
-## Durable runtime and lease recovery (runtime CI passed; recovery CI pending)
+## Durable runtime and lease recovery
 - Durable runtime verified at code commit `100f549618e5c63137b026f273c7543fd5840334`, CI run [48002718756](https://github.com/0xyz-exe/goqueue/actions/runs/48002718756): PostgreSQL-backed success execution, worker lease renewal, bounded claim concurrency, handler outcomes, CI quality and race.
-- Added `RecoverExpired` locally: bounded `FOR UPDATE SKIP LOCKED`, attempt-history validation/finalization, attempt-budget enforcement, retry/dead-letter transitions. Claim no longer directly reclaims expired running rows; recovery establishes the next state/generation path. Runtime periodically invokes recovery.
-- New PostgreSQL tests cover due retry, final-attempt dead-letter, competing recoverers, and stale completion. These additions await PostgreSQL CI verification.
-- Graceful drain stops claims and preserves active execution leases during its grace window. A non-cooperative handler cannot be forcibly stopped; the current process-level exit behavior and leak/recovery path are not verified.
-- DLQ replay and process crash recovery remain unimplemented. M2 remains incomplete.
+- Added `RecoverExpired`: bounded `FOR UPDATE SKIP LOCKED`, attempt-history validation/finalization, attempt-budget enforcement, retry/dead-letter transitions. Claim no longer directly reclaims expired running rows; recovery establishes the next state/generation path. Runtime periodically invokes recovery.
+- Exact-head CI [48011818804](https://github.com/0xyz-exe/goqueue/actions/runs/48011818804) passed on `8cca58fe907d3cb976ed29acdf6f7eee842a7123`: migrations, PostgreSQL integration tests (including final-attempt dead-letter, retry eligibility, competing recoverers, stale completion, queue-scope regression), quality, and PostgreSQL-backed race.
+- Retry backoff eligibility is persisted and tested as `retry_wait` plus no-early-claim; CI test exposed and fixed a timestamp-boundary fixture error.
+- Graceful drain stops claims and preserves active execution leases during its grace window. A non-cooperative handler cannot be forcibly stopped; bounded process exit and leak/recovery behavior are not verified.
+- DLQ replay and subprocess crash recovery remain unimplemented. M2 remains incomplete.
 
 ## Acceptance gaps and current increment
 - M1 incomplete: verified PostgreSQL evidence covers durable submissions, canonical idempotency/conflict, concurrent duplicate submission/claim, attempt-limit filtering, schedule and pause eligibility, transactional completion/fencing/rollback, retry/dead-letter outcomes, runtime success and lease renewal. Remaining: comprehensive API-to-database/auth boundaries, restart persistence proof, submit rollback, full DB constraints/migration upgrade and independent review against master criteria.
-- M2 incomplete: durable worker slice is CI-verified at `100f549618e5c63137b026f273c7543fd5840334`; expired-execution recovery is implemented locally but awaits PostgreSQL CI. DLQ listing/replay, subprocess crash recovery, broad multiple-runtime concurrency, and bounded process exit with non-cooperative handlers are not implemented/verified. In-memory Pool remains distinct and still discards handler errors; durable worker does not use it.
+- M2 incomplete: expired lease recovery is implemented and verified by exact-head PostgreSQL CI. DLQ listing/replay, subprocess crash recovery, broad multiple-runtime concurrency, and bounded process exit with non-cooperative handlers are not implemented/verified. In-memory Pool remains distinct and still discards handler errors; durable worker does not use it.
 - Cancellation applies only to pending/scheduled/retry jobs; API uses one shared bearer key, without scoped key management/rate limiting.
 - `govulncheck` and secret scanning not configured. Docker verification, distributed scheduler, workflows, dashboard/SSE, SDK/CLI/OpenAPI, Playwright, coverage, benchmarks, and screenshots remain incomplete.
 
 ## Repository and publication
-- Public repository, branch `main`, remote `origin` is `https://github.com/0xyz-exe/goqueue.git`; exact remote and local HEAD last verified at `8ba95e39d136202d0a52f8565f2282d0b4c4c0e4`. No force-push or stable release.
-- Latest completed CI at that HEAD: run `48002872962` success. Current local recovery changes have not been committed or published yet.
-- Continue with isolated PostgreSQL recovery tests, then DLQ replay and process reliability. No M2/M3 completion claim until evidence gates pass.
+- Public repository, branch `main`, remote `origin` is `https://github.com/0xyz-exe/goqueue.git`; current code commit `8cca58fe907d3cb976ed29acdf6f7eee842a7123` is published and exact-head CI passed. No force-push or stable release.
+- Next: DLQ listing/replay, subprocess crash recovery, process-bounded shutdown, security scanning, and remaining M1 acceptance. No M2/M3 completion claim until evidence gates pass.
 
 ## Local environment
 - Windows local Go tests/vet/build/module verification work. Local PostgreSQL unavailable; do not repeat diagnostics. Local PostgreSQL tests therefore skip. Linux GitHub CI supports CGO/race testing.
