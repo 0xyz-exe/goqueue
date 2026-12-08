@@ -99,6 +99,44 @@ func TestConcurrentIdempotentSubmissionsReturnOneJob(t *testing.T) {
 	}
 }
 
+func TestClaimSkipsJobsAtMaximumAttempts(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "claim-max-attempts-" + time.Now().UTC().Format("20060102150405.000000000")
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id=$1`, queue+"-worker")
+	}()
+	exhausted, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{"exhausted":true}`), MaxAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eligible, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{"eligible":true}`), MaxAttempts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET attempts=max_attempts WHERE id=$1`, exhausted.ID); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.Claim(ctx, queue+"-worker", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.ID != eligible.ID {
+		t.Fatalf("claimed exhausted job %s; want eligible job %s", claimed.ID, eligible.ID)
+	}
+}
+
 func TestConcurrentClaimsNeverReturnTheSameJob(t *testing.T) {
 	dsn := integrationDSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

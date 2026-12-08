@@ -220,7 +220,7 @@ func (s *Store) Claim(ctx context.Context, worker string, lease time.Duration) (
 		return Job{}, err
 	}
 	var j Job
-	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND ((j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now()) OR (j.status='running' AND j.lease_expires_at<=now())) ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND j.attempts<j.max_attempts AND ((j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now()) OR (j.status='running' AND j.lease_expires_at<=now())) ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, pgx.ErrNoRows
 	}

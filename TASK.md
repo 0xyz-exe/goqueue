@@ -16,7 +16,7 @@ Updated: 2026-12-08. Evidence reconciled to published commit `76887f2085e1f618f7
 - Current `main` adds only this ledger clarification in commit `f2b22123bdda5a5b5e6f9458c70151e3ba41ce5c`; the CI run covered the immediately preceding code commit.
 
 ## Critical incomplete / unverified requirements
-- M1 incomplete: database-backed claim is transactionally written using `FOR UPDATE SKIP LOCKED`, but claim correctness, max-attempt filtering, expired-lease semantics, idempotency collision handling, and delayed/paused eligibility lack sufficient verified coverage. Existing initial CI does not establish all M1 criteria.
+- M1 incomplete: database-backed claim is transactionally written using `FOR UPDATE SKIP LOCKED`, but claim correctness beyond unique concurrent claim, expired-lease semantics, idempotency collision handling, and delayed/paused eligibility lack sufficient verified coverage. Claim query now excludes jobs whose attempt count has reached maximum; a PostgreSQL-gated regression test is added but awaits CI verification. Existing initial CI does not establish all M1 criteria.
 - M2 incomplete: pool is in-memory, disconnected from PostgreSQL; it discards handler errors and has no durable result path, lease renewal, retry execution, maximum-attempt policy, dead-letter transition, expired-lease recovery, or process-level recovery.
 - Cancellation applies only to pending/scheduled/retry jobs; API uses one shared bearer key, without scoped key management/rate limiting.
 - Security jobs (`govulncheck`, secret scanning) not configured. Docker verification, scheduler, workflows, dashboard/SSE, SDK/CLI/OpenAPI, Playwright, coverage, benchmarks, and screenshots not implemented/verified.
