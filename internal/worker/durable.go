@@ -22,6 +22,7 @@ type DurableStore interface {
 	Complete(context.Context, string, string, int64, json.RawMessage) error
 	FailAttempt(context.Context, string, string, int64, string, bool, time.Time) error
 	RenewLease(context.Context, string, string, int64, time.Duration) error
+	RecoverExpired(context.Context, int, string, time.Duration, time.Duration) (int, error)
 }
 
 type Config struct {
@@ -37,6 +38,8 @@ type Config struct {
 	RetryMax      time.Duration
 	ShutdownGrace time.Duration
 	Logger        *slog.Logger
+	RecoverEvery  time.Duration
+	RecoverBatch  int
 }
 
 type Durable struct {
@@ -50,6 +53,12 @@ type Durable struct {
 func NewDurable(store DurableStore, registry *Registry, cfg Config) (*Durable, error) {
 	if store == nil || registry == nil || cfg.ID == "" || cfg.Concurrency < 1 || cfg.Lease <= 0 || cfg.RenewEvery <= 0 || cfg.RenewEvery >= cfg.Lease || cfg.Poll <= 0 || cfg.PollMax < cfg.Poll || cfg.Timeout <= 0 || cfg.ShutdownGrace <= 0 || cfg.RetryBase <= 0 || cfg.RetryMax < cfg.RetryBase {
 		return nil, errors.New("invalid durable worker configuration")
+	}
+	if cfg.RecoverEvery <= 0 {
+		cfg.RecoverEvery = cfg.Poll
+	}
+	if cfg.RecoverBatch <= 0 {
+		cfg.RecoverBatch = cfg.Concurrency
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -105,7 +114,22 @@ func (d *Durable) Run(ctx context.Context) error {
 
 func (d *Durable) consume(claimCtx, execCtx context.Context) {
 	backoff := d.cfg.Poll
+	lastRecovery := time.Time{}
 	for claimCtx.Err() == nil {
+		if lastRecovery.IsZero() || time.Since(lastRecovery) >= d.cfg.RecoverEvery {
+			recoverCtx, stop := context.WithTimeout(claimCtx, d.cfg.Lease)
+			n, err := d.store.RecoverExpired(recoverCtx, d.cfg.RecoverBatch, d.cfg.Queue, d.cfg.RetryBase, d.cfg.RetryMax)
+			stop()
+			lastRecovery = time.Now()
+			if err != nil {
+				d.cfg.Logger.Warn("expired lease recovery failed", "worker_id", d.cfg.ID, "queue_id", d.cfg.Queue, "error", sanitizeLog(err.Error()))
+			} else if n > 0 {
+				d.cfg.Logger.Warn("expired executions recovered", "worker_id", d.cfg.ID, "queue_id", d.cfg.Queue, "count", n)
+			}
+		}
+		if claimCtx.Err() != nil {
+			return
+		}
 		var j postgres.Job
 		var err error
 		if d.cfg.Queue == "" {

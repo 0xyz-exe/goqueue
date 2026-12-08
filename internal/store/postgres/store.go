@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xyz-exe/goqueue/internal/job"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -235,7 +236,7 @@ func (s *Store) claim(ctx context.Context, worker string, lease time.Duration, q
 		return Job{}, err
 	}
 	var j Job
-	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND ($1='' OR q.id=$1) AND j.attempts<j.max_attempts AND ((j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now()) OR (j.status='running' AND j.lease_expires_at<=now())) ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, queue).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND ($1='' OR q.id=$1) AND j.attempts<j.max_attempts AND j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now() ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, pgx.ErrNoRows
 	}
@@ -277,8 +278,16 @@ func (s *Store) FailAttempt(ctx context.Context, id, worker string, generation i
 	}
 	retrying := retryable && attempts < maxAttempts
 	jobStatus, attemptStatus := "dead_lettered", "dead_lettered"
+	transition := job.DeadLetter
 	if retrying {
 		jobStatus, attemptStatus = "retry_wait", "retry_wait"
+		transition = job.RetryWait
+	}
+	lifecycle := job.Job{Status: job.Running}
+	if err := lifecycle.Transition(transition, time.Now()); err != nil {
+		return err
+	}
+	if retrying {
 		var future bool
 		if retryAt.IsZero() {
 			return errors.New("retry time must be in the future")
@@ -305,6 +314,74 @@ func (s *Store) FailAttempt(ctx context.Context, id, worker string, generation i
 		return ErrNotFound
 	}
 	return tx.Commit(ctx)
+}
+
+// RecoverExpired finalizes at most limit expired executions. Row locks serialize competing recovery workers.
+func (s *Store) RecoverExpired(ctx context.Context, limit int, queue string, retryBase, retryMax time.Duration) (int, error) {
+	if limit < 1 || retryBase <= 0 || retryMax < retryBase {
+		return 0, errors.New("invalid lease recovery configuration")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT j.id::text,j.worker_id,j.generation,j.attempts,j.max_attempts FROM jobs j WHERE j.status='running' AND ($2='' OR j.queue_id=$2) AND j.lease_expires_at<=now() ORDER BY j.lease_expires_at,j.id LIMIT $1 FOR UPDATE OF j SKIP LOCKED`, limit, queue)
+	if err != nil {
+		return 0, err
+	}
+	type expired struct {
+		id, worker    string
+		generation    int64
+		attempts, max int
+	}
+	var found []expired
+	for rows.Next() {
+		var item expired
+		if err = rows.Scan(&item.id, &item.worker, &item.generation, &item.attempts, &item.max); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		found = append(found, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	for _, item := range found {
+		status := job.DeadLetter
+		attemptStatus := "dead_lettered"
+		var retryDelay any
+		if item.attempts < item.max {
+			status = job.RetryWait
+			attemptStatus = "retry_wait"
+			retryDelay = fmt.Sprintf("%f seconds", job.RetryDelay(retryBase, retryMax, item.attempts).Seconds())
+		}
+		lifecycle := job.Job{Status: job.Running}
+		if err = lifecycle.Transition(status, time.Now()); err != nil {
+			return 0, err
+		}
+		summary := "worker lease expired; execution outcome unknown"
+		tag, e := tx.Exec(ctx, `UPDATE job_attempts SET status=$4,error_summary=$5,finished_at=now() WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND status='running'`, item.id, item.generation, item.worker, attemptStatus, summary)
+		if e != nil {
+			return 0, e
+		}
+		if tag.RowsAffected() != 1 {
+			return 0, fmt.Errorf("expired job %s has no matching running attempt", item.id)
+		}
+		tag, e = tx.Exec(ctx, `UPDATE jobs SET status=$4,run_at=CASE WHEN $4='retry_wait' THEN now()+$5::interval ELSE run_at END,worker_id=NULL,lease_expires_at=NULL,error_summary=$6,completed_at=CASE WHEN $4='dead_lettered' THEN now() ELSE NULL END,updated_at=now() WHERE id=$1 AND generation=$2 AND worker_id=$3 AND status='running' AND lease_expires_at<=now()`, item.id, item.generation, item.worker, status, retryDelay, summary)
+		if e != nil {
+			return 0, e
+		}
+		if tag.RowsAffected() != 1 {
+			return 0, fmt.Errorf("expired job %s changed during recovery", item.id)
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return len(found), nil
 }
 
 func sanitizeFailure(s string) string {

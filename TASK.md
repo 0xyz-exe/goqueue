@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Published code evidence through `main` commit `100f549618e5c63137b026f273c7543fd5840334`, CI run [48002718756](https://github.com/0xyz-exe/goqueue/actions/runs/48002718756). This ledger update will trigger a documentation-only CI run.
+Updated: 2026-12-08. Published code commit `100f549618e5c63137b026f273c7543fd5840334` passed CI run [48002718756](https://github.com/0xyz-exe/goqueue/actions/runs/48002718756). The current local recovery increment is not yet published or CI-verified.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
@@ -21,25 +21,25 @@ Updated: 2026-12-08. Published code evidence through `main` commit `100f549618e5
 ## Verified failure-finalization slice (commit `36094b972f728fc68505eef7f944c6e37ef0bcc5`)
 - Added `FailAttempt` to atomically finalize a currently owned running job and matching attempt as retry_wait or dead_lettered; persists retry eligibility and bounded control-character-stripped failure summary; enforces max-attempt exhaustion.
 - PostgreSQL integration `TestFailAttemptPersistsRetryAndDeadLettersExhaustion` verifies persisted retry timestamp, premature-claim rejection, second attempt, exhaustion to dead-letter, sanitized attempt history, and no further claim. Exact-head CI run [47998229895](https://github.com/0xyz-exe/goqueue/actions/runs/47998229895) passed quality, PostgreSQL migration/integration, and race jobs.
-- Store-level primitive only—not wired to handlers/runtime. No DLQ replay, lease recovery service, integrated worker loop, or process-level proof yet.
+- At this checkpoint, failure finalization was store-level; the later durable runtime is verified at commit `100f549618e5c63137b026f273c7543fd5840334`. DLQ replay and process-level proof remain pending.
 
-## New durable runtime (local checks passed; DB integration CI pending)
-- Added `goqueue worker` with configured identity, optional queue, fixed concurrency, polling/backoff, timeout, lease heartbeat and grace flags; `NewDurable` validates config.
-- Added bounded durable runtime, explicit retryable/permanent error types, handler panic containment without persisting panic details, outcome persistence and cooperative context cancellation. Claim capacity is bounded by worker goroutine count; no prefetch.
-- Added queue-filtered transactional claim API, deterministic handler-outcome/lease-renewal tests, and a real PostgreSQL worker-runtime success test. CI integration job now includes `./internal/worker`; its exact-head validation is pending.
-- Graceful drain separates claim cancellation from execution context; non-cooperative handler can still prevent timely join after grace because Go cannot kill goroutines. Lease loss cancels handler; completion/failure are fenced. Retry timing currently uses bounded jitter around existing exponential delay; the retry execution decision persists to DB.
-- This is an initial execution slice, not M2 completion. Recovery, DLQ replay, process-level reliability, robust interruption-to-outcome finalization, real handler portfolio, and comprehensive concurrent worker/renewal testing remain.
+## Durable runtime and lease recovery (runtime CI passed; recovery CI pending)
+- Durable runtime verified at code commit `100f549618e5c63137b026f273c7543fd5840334`, CI run [48002718756](https://github.com/0xyz-exe/goqueue/actions/runs/48002718756): PostgreSQL-backed success execution, worker lease renewal, bounded claim concurrency, handler outcomes, CI quality and race.
+- Added `RecoverExpired` locally: bounded `FOR UPDATE SKIP LOCKED`, attempt-history validation/finalization, attempt-budget enforcement, retry/dead-letter transitions. Claim no longer directly reclaims expired running rows; recovery establishes the next state/generation path. Runtime periodically invokes recovery.
+- New PostgreSQL tests cover due retry, final-attempt dead-letter, competing recoverers, and stale completion. These additions await PostgreSQL CI verification.
+- Graceful drain stops claims and preserves active execution leases during its grace window. A non-cooperative handler cannot be forcibly stopped; the current process-level exit behavior and leak/recovery path are not verified.
+- DLQ replay and process crash recovery remain unimplemented. M2 remains incomplete.
 
-## Critical incomplete / unverified requirements
-- M1 incomplete: existing integration evidence covers durable inserts used by tests, canonical payload dedupe/conflict, unique concurrent claims, max-attempt filtering, schedule eligibility, paused/resumed queues, completion fencing, and rollback. Still unverified: persistence across store/process restart; full API-to-database behavior and authorization boundary coverage; database failure/transaction rollback on submit; maximum boundary behavior under lease expiry; broader DB constraints and migration-upgrade/recovery. M1 acceptance remains unmet.
-- M2 incomplete: new PostgreSQL-backed worker loop, persisted outcomes, retries, and runtime lease renewal are implemented locally; exact-head CI/runtime integration remains pending. Expired-lease finalization/recovery, DLQ replay, process crash recovery, robust bounded shutdown for non-cooperative handlers, and broad multi-worker race scenarios remain unimplemented/unverified. `internal/worker` in-memory Pool remains a separate API and still discards errors; the new durable runtime does not use it.
+## Acceptance gaps and current increment
+- M1 incomplete: verified PostgreSQL evidence covers durable submissions, canonical idempotency/conflict, concurrent duplicate submission/claim, attempt-limit filtering, schedule and pause eligibility, transactional completion/fencing/rollback, retry/dead-letter outcomes, runtime success and lease renewal. Remaining: comprehensive API-to-database/auth boundaries, restart persistence proof, submit rollback, full DB constraints/migration upgrade and independent review against master criteria.
+- M2 incomplete: durable worker slice is CI-verified at `100f549618e5c63137b026f273c7543fd5840334`; expired-execution recovery is implemented locally but awaits PostgreSQL CI. DLQ listing/replay, subprocess crash recovery, broad multiple-runtime concurrency, and bounded process exit with non-cooperative handlers are not implemented/verified. In-memory Pool remains distinct and still discards handler errors; durable worker does not use it.
 - Cancellation applies only to pending/scheduled/retry jobs; API uses one shared bearer key, without scoped key management/rate limiting.
-- Security jobs (`govulncheck`, secret scanning) not configured. Docker verification, scheduler, workflows, dashboard/SSE, SDK/CLI/OpenAPI, Playwright, coverage, benchmarks, and screenshots not implemented/verified.
+- `govulncheck` and secret scanning not configured. Docker verification, distributed scheduler, workflows, dashboard/SSE, SDK/CLI/OpenAPI, Playwright, coverage, benchmarks, and screenshots remain incomplete.
 
 ## Repository and publication
-- Branch `main`, clean at inspected checkpoint before current uncommitted CI/test/docs edits; initial commit `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
-- GitHub identity verified as `0xyz-exe`; public repository metadata/topics set. No force-push, release, or homepage.
-- Next: verify this worktree diff and secrets; commit the scoped integration/CI/docs changes; push; inspect new exact-SHA CI results. Continue durable worker only after current changes are checkpointed and validated.
+- Public repository, branch `main`, remote `origin` is `https://github.com/0xyz-exe/goqueue.git`; exact remote and local HEAD last verified at `8ba95e39d136202d0a52f8565f2282d0b4c4c0e4`. No force-push or stable release.
+- Latest completed CI at that HEAD: run `48002872962` success. Current local recovery changes have not been committed or published yet.
+- Continue with isolated PostgreSQL recovery tests, then DLQ replay and process reliability. No M2/M3 completion claim until evidence gates pass.
 
 ## Local environment
 - Windows local Go tests/vet/build/module verification work. Local PostgreSQL unavailable; do not repeat diagnostics. Local PostgreSQL tests therefore skip. Linux GitHub CI supports CGO/race testing.

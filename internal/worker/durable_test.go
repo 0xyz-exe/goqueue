@@ -57,6 +57,9 @@ func (f *durableFake) RenewLease(_ context.Context, _, _ string, _ int64, _ time
 	f.renewed++
 	return nil
 }
+func (f *durableFake) RecoverExpired(context.Context, int, string, time.Duration, time.Duration) (int, error) {
+	return 0, nil
+}
 
 func TestDurableConfigRejectsInvalidLeaseAndCapacity(t *testing.T) {
 	r := NewRegistry()

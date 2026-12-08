@@ -283,11 +283,131 @@ func TestRenewLeaseRequiresCurrentLiveOwnership(t *testing.T) {
 	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation, time.Minute); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expired lease renewal: %v", err)
 	}
-	if _, err = store.Claim(ctx, worker+"-next", time.Minute); err != nil {
-		t.Fatalf("expired job recovery claim: %v", err)
+	if _, err = store.Claim(ctx, worker+"-next", time.Minute); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("expired job must await atomic recovery: %v", err)
+	}
+	if n, recoverErr := store.RecoverExpired(ctx, 1, queue, time.Millisecond, time.Second); recoverErr != nil || n != 1 {
+		t.Fatalf("recovery count=%d err=%v", n, recoverErr)
 	}
 	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation, time.Minute); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("old generation renewal after reclaim: %v", err)
+	}
+}
+
+func TestRecoverExpiredFinalizesAttemptAndDeadLettersExhaustion(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "recover-expired-" + time.Now().UTC().Format("20060102150405.000000000")
+	worker := queue + "-worker"
+	if err = store.CreateQueue(ctx, queue, 1); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id=$1`, worker)
+	}()
+	j, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimQueue(ctx, worker, time.Second, queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1`, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	counts := make(chan int, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n, e := store.RecoverExpired(ctx, 10, queue, time.Millisecond, time.Second)
+			counts <- n
+			errs <- e
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	close(counts)
+	for e := range errs {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	total := 0
+	for n := range counts {
+		total += n
+	}
+	if total != 1 {
+		t.Fatalf("recovery count=%d, want exactly one", total)
+	}
+	got, err := store.GetJob(ctx, j.ID)
+	if err != nil || got.Status != "dead_lettered" || got.Generation != claimed.Generation {
+		t.Fatalf("job=%+v err=%v", got, err)
+	}
+	attempts, err := store.Attempts(ctx, j.ID)
+	if err != nil || len(attempts) != 1 || attempts[0].Status != "dead_lettered" {
+		t.Fatalf("attempts=%+v err=%v", attempts, err)
+	}
+	if err = store.Complete(ctx, j.ID, worker, claimed.Generation, json.RawMessage(`{}`)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale completion accepted: %v", err)
+	}
+}
+
+func TestRecoverExpiredSchedulesRetryWhenBudgetRemains(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "recover-retry-" + time.Now().UTC().Format("20060102150405.000000000")
+	worker := queue + "-worker"
+	if err = store.CreateQueue(ctx, queue, 2); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id=$1`, worker)
+	}()
+	j, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.ClaimQueue(ctx, worker, time.Second, queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1`, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	n, err := store.RecoverExpired(ctx, 10, queue, time.Millisecond, time.Second)
+	if err != nil || n != 1 {
+		t.Fatalf("recovered=%d err=%v", n, err)
+	}
+	got, err := store.GetJob(ctx, j.ID)
+	if err != nil || got.Status != "retry_wait" || got.Attempts != 1 || !got.RunAt.After(time.Now()) {
+		t.Fatalf("job=%+v err=%v", got, err)
+	}
+	attempts, err := store.Attempts(ctx, j.ID)
+	if err != nil || len(attempts) != 1 || attempts[0].Status != "retry_wait" || attempts[0].Generation != first.Generation {
+		t.Fatalf("attempts=%+v err=%v", attempts, err)
+	}
+	if _, err = store.ClaimQueue(ctx, worker+"-next", time.Second, queue); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("retry claimed before eligible time: %v", err)
 	}
 }
 
