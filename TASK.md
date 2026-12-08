@@ -6,11 +6,14 @@ Updated: 2026-12-08. Evidence reconciled to published commit `76887f2085e1f618f7
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
 - GitHub Actions run [47991675742](https://github.com/0xyz-exe/goqueue/actions/runs/47991675742) completed successfully on Ubuntu 26.04 with Go 1.27.4 and PostgreSQL 17.6. Goose migration succeeded; `gofmt`, `go vet`, `go test -count=1 ./...`, `go test -race -count=1 ./...`, and `go build ./...` passed.
 - PostgreSQL integration tests run on that checkpoint: `TestCompleteIsAtomicAndFenced` and `TestCompleteRollsBackIfAttemptIsMissing`; both passed against the CI database. CI race run also exercised database-gated tests.
-- Local Go 1.27.4 checks after added tests: `go test -count=1 -v ./...`, `go vet ./...`, `go mod verify`, `go build ./...`, `git diff --check` passed. Four PostgreSQL tests skipped locally because `GOQUEUE_TEST_DATABASE_URL` is unset.
+- Local Go 1.27.4 checks after added tests: `go test -count=1 -v ./...`, `go vet ./...`, `go mod verify`, `go build ./...`, `git diff --check` passed. Five PostgreSQL tests skipped locally because `GOQUEUE_TEST_DATABASE_URL` is unset.
 - Repository `https://github.com/0xyz-exe/goqueue` is public, owned by `0xyz-exe`; remote main matches the checkpoint SHA. No release created.
 
-## Implemented, pending exact-head verification
-- Added PostgreSQL integration tests for canonical payload idempotency/conflict and concurrent unique claims. Added separated quality, PostgreSQL integration, and PostgreSQL-enabled Linux race CI jobs. These uncommitted changes require a fresh CI run; do not treat as verified.
+## Newly implemented and verified (commit `76887f2085e1f618f70f03cc15f36ac096cfaad9`)
+- Added canonical-payload idempotency/conflict coverage, concurrent same-key submission coverage, and concurrent unique-claim coverage against PostgreSQL. GitHub Actions run [47993374225](https://github.com/0xyz-exe/goqueue/actions/runs/47993374225) passed on Ubuntu 26.04 / Go 1.27.4 / PostgreSQL 17.6. Verbose integration logs show all five store tests passed; quality and PostgreSQL-backed race jobs passed.
+- CI is split into `quality`, `postgres-integration`, and `race` jobs; integration tests fail if their required database DSN is missing. CI uses a disposable password-protected PostgreSQL service.
+- Local suite remains green; five PostgreSQL-gated tests skipped locally due to absent local DSN.
+- Current `main` adds only this ledger clarification in commit `f2b22123bdda5a5b5e6f9458c70151e3ba41ce5c`; the CI run covered the immediately preceding code commit.
 
 ## Critical incomplete / unverified requirements
 - M1 incomplete: database-backed claim is transactionally written using `FOR UPDATE SKIP LOCKED`, but claim correctness, max-attempt filtering, expired-lease semantics, idempotency collision handling, and delayed/paused eligibility lack sufficient verified coverage. Existing initial CI does not establish all M1 criteria.
