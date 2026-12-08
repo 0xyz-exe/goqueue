@@ -91,7 +91,7 @@ func TestDurableWorkerExecutesAndPersistsPostgresOutcome(t *testing.T) {
 	if err != nil || len(attempts) != 1 || attempts[0].Status != "completed" {
 		t.Fatalf("attempt history=%+v err=%v", attempts, err)
 	}
-	if _, err = store.Claim(ctx, workerID+"-other", time.Second); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err = store.ClaimQueue(ctx, workerID+"-other", time.Second, queue); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("completed job claimed: %v", err)
 	}
 }
