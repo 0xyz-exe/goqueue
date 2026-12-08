@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Current code HEAD `8cca58fe907d3cb976ed29acdf6f7eee842a7123` passed exact-head CI run [48011818804](https://github.com/0xyz-exe/goqueue/actions/runs/48011818804): quality, PostgreSQL integration, and race. This evidence verifies queue-scoped claiming and expired-lease recovery only; broader M2 remains incomplete.
+Updated: 2026-12-08. Code checkpoint `8cca58fe907d3cb976ed29acdf6f7eee842a7123` passed exact-head CI run [48011818804](https://github.com/0xyz-exe/goqueue/actions/runs/48011818804). Documentation checkpoint `a96d2fa4ef40d853782fd0d25d51f488c4b62634` passed exact-head CI run [48036654716](https://github.com/0xyz-exe/goqueue/actions/runs/48036654716): quality, PostgreSQL integration, and race. The docs-only commit does not change the code checkpoint; broader M2 remains incomplete.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
