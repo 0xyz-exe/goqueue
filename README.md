@@ -255,13 +255,20 @@ go build ./...
 git diff --check
 ```
 
-PostgreSQL integration tests use `GOQUEUE_TEST_DATABASE_URL`; locally they skip if unset. CI sets `GOQUEUE_REQUIRE_INTEGRATION=1`, migrates a PostgreSQL service, and runs them. Linux CI runs `go test -race -count=1 ./...`; native Windows race testing is not claimed.
+Security scans:
 
-Exact-head CI evidence: [run 48012167290](https://github.com/0xyz-exe/goqueue/actions/runs/48012167290) passed on `366e27be91edc13f0a8aa7418422d0f620462272` (quality, PostgreSQL integration, race). It predates this README edit; check Actions for the documentation commit's own run. Local integration tests may skip without the test DSN. Coverage has not been measured.
+```sh
+go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --no-git --redact --exit-code 1
+```
+
+PostgreSQL integration tests use `GOQUEUE_TEST_DATABASE_URL`; locally they skip if unset. CI sets `GOQUEUE_REQUIRE_INTEGRATION=1`, migrates a PostgreSQL service, and runs them. Linux CI runs `go test -race -count=1 ./...`; native Windows race testing is not claimed. CI also runs govulncheck and Gitleaks. Coverage has not been measured.
+
+Latest exact-head verification: [CI run 48045582071](https://github.com/0xyz-exe/goqueue/actions/runs/48045582071) passed on `47c7b842f55ea082433803669cdacdf55e3494e5`; it passed quality, PostgreSQL integration, and race. The action upgrades removed the Node.js 20 deprecation annotation.
 
 ## Security model
 
-The API requires a configured shared bearer key, compares it in constant time, rejects unconfigured/short keys, bounds request bodies, validates inputs, and uses parameterized PostgreSQL queries. Keep PostgreSQL private, protect the credential, and apply network/TLS controls before any remote use. Scoped authorization, rate limits, key rotation management, vulnerability/secret scans, and an independent security audit are absent. Never submit secrets in payloads. Failure summaries are sanitized; payload confidentiality and external side effects remain operator responsibilities.
+The API requires a configured shared bearer key, compares it in constant time, rejects unconfigured/short keys, bounds request bodies, validates inputs, and uses parameterized PostgreSQL queries. Keep PostgreSQL private, protect the credential, and apply network/TLS controls before any remote use. Scoped authorization, rate limits, key rotation management, automated security scans, and an independent security audit are absent. Never submit secrets in payloads. Failure summaries are sanitized; payload confidentiality and external side effects remain operator responsibilities.
 
 See [SECURITY.md](SECURITY.md) for the current security policy and outstanding controls.
 
@@ -276,8 +283,8 @@ See [SECURITY.md](SECURITY.md) for the current security policy and outstanding c
 | M4 — DAG workflows | Dependencies, parallel execution, recovery | Planned |
 | M5 — Dashboard and SSE | Operational UI and live updates | Planned |
 | M6 — SDK, CLI, deployment | Public SDK, CLI, OpenAPI, Docker, runbooks | Planned |
-| M7 — Engineering hardening | Security scans, process reliability, E2E, accessibility, performance | Planned |
-| M8 — Documentation and screenshots | Final docs and real application screenshots | Planned |
+| M7 — Engineering hardening | Security scans, process reliability, E2E, accessibility, performance | In progress; dependency and secret scanning run in CI, broader requirements pending |
+| M8 — Documentation and screenshots | Final docs and real application screenshots | In progress; README exists, dashboard/screenshots pending |
 
 Other gaps: broad independent-worker verification, process-level crash recovery, bounded exit for non-cooperative handlers, database interruption/ambiguous-commit tests, comprehensive API authorization, restart persistence proof, and remaining M0/M1 acceptance. No dashboard exists, so there are no application screenshots; no mock screenshots are used. The project is not production-ready.
 

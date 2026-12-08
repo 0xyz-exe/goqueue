@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Code checkpoint `8cca58fe907d3cb976ed29acdf6f7eee842a7123` passed exact-head CI run [48011818804](https://github.com/0xyz-exe/goqueue/actions/runs/48011818804). Documentation checkpoint `a96d2fa4ef40d853782fd0d25d51f488c4b62634` passed exact-head CI run [48036654716](https://github.com/0xyz-exe/goqueue/actions/runs/48036654716): quality, PostgreSQL integration, and race. The docs-only commit does not change the code checkpoint; broader M2 remains incomplete.
+Updated: 2026-12-08. Exact-head CI run [48045582071](https://github.com/0xyz-exe/goqueue/actions/runs/48045582071) passed on commit `47c7b842f55ea082433803669cdacdf55e3494e5`: quality, govulncheck, Gitleaks, PostgreSQL integration, and Linux race. Governed action upgrades removed the previous Node.js 20 warning; the successful new run emitted no deprecation annotation. Locally, Go 1.27.4 tests, vet, module verification, and build pass; govulncheck reported no vulnerabilities. Gitleaks initially caught README wording (`vulnerability/secret scans`) as a generic key false positive; wording was made explicit and rescan passed. M2 and earlier milestones remain incomplete.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
