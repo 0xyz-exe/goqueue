@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Published evidence through `main` commit `ad8e085b9993c44cd342df5c4fd9f54380cfb598`, CI run 47995778989. Local uncommitted lease-renewal slice is not yet CI-verified.
+Updated: 2026-12-08. Published code evidence through `main` commit `59cd707f181166fdbc720c26a96411b117aeba81`, CI run 47996583225. This ledger update is documentation-only and will have a separate CI run.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
@@ -20,7 +20,7 @@ Updated: 2026-12-08. Published evidence through `main` commit `ad8e085b9993c44cd
 
 ## Critical incomplete / unverified requirements
 - M1 incomplete: existing integration evidence covers durable inserts used by tests, canonical payload dedupe/conflict, unique concurrent claims, max-attempt filtering, schedule eligibility, paused/resumed queues, completion fencing, and rollback. Still unverified: persistence across store/process restart; full API-to-database behavior and authorization boundary coverage; database failure/transaction rollback on submit; maximum boundary behavior under lease expiry; broader DB constraints and migration-upgrade/recovery. M1 acceptance remains unmet.
-- M2 incomplete: pool is in-memory, disconnected from PostgreSQL; it discards handler errors and has no durable result path, lease renewal, retry execution, maximum-attempt policy, dead-letter transition, expired-lease recovery, or process-level recovery.
+- M2 incomplete: pool remains in-memory/disconnected and discards handler errors; durable outcomes, retry execution, dead-letter handling, expired-lease recovery, durable worker loop, and process recovery are missing. A store-level ownership/generation/expiry-guarded `RenewLease` operation now exists and is PostgreSQL integration-verified, but no production runtime invokes it.
 - Cancellation applies only to pending/scheduled/retry jobs; API uses one shared bearer key, without scoped key management/rate limiting.
 - Security jobs (`govulncheck`, secret scanning) not configured. Docker verification, scheduler, workflows, dashboard/SSE, SDK/CLI/OpenAPI, Playwright, coverage, benchmarks, and screenshots not implemented/verified.
 
