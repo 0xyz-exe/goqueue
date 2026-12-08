@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"testing"
@@ -287,6 +288,67 @@ func TestRenewLeaseRequiresCurrentLiveOwnership(t *testing.T) {
 	}
 	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation, time.Minute); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("old generation renewal after reclaim: %v", err)
+	}
+}
+
+func TestFailAttemptPersistsRetryAndDeadLettersExhaustion(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "fail-attempt-" + time.Now().UTC().Format("20060102150405.000000000")
+	worker := queue + "-worker"
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id=$1`, worker)
+	}()
+	j, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.Claim(ctx, worker, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryAt := time.Now().UTC().Add(time.Minute)
+	if err = store.FailAttempt(ctx, j.ID, worker, first.Generation, "first failure", true, retryAt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetJob(ctx, j.ID)
+	if err != nil || got.Status != "retry_wait" || got.RunAt.Sub(retryAt) > time.Microsecond || got.RunAt.Sub(retryAt) < -time.Microsecond {
+		t.Fatalf("retry state: job=%+v err=%v", got, err)
+	}
+	if _, err = store.Claim(ctx, worker+"-early", time.Minute); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("premature retry claimed: %v", err)
+	}
+	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET run_at=now() WHERE id=$1`, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Claim(ctx, worker, time.Minute)
+	if err != nil || second.Attempts != 2 {
+		t.Fatalf("second attempt: job=%+v err=%v", second, err)
+	}
+	if err = store.FailAttempt(ctx, j.ID, worker, second.Generation, "final\nsecret", true, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.GetJob(ctx, j.ID)
+	if err != nil || got.Status != "dead_lettered" {
+		t.Fatalf("exhausted state: job=%+v err=%v", got, err)
+	}
+	attempts, err := store.Attempts(ctx, j.ID)
+	if err != nil || len(attempts) != 2 || attempts[1].Status != "dead_lettered" || attempts[1].ErrorSummary == nil || strings.Contains(*attempts[1].ErrorSummary, "\n") {
+		t.Fatalf("attempts=%+v err=%v", attempts, err)
+	}
+	if _, err = store.Claim(ctx, worker+"-final", time.Minute); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("exhausted job claimed again: %v", err)
 	}
 }
 

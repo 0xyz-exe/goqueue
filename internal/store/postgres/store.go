@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -244,7 +245,68 @@ func (s *Store) Claim(ctx context.Context, worker string, lease time.Duration) (
 	return j, nil
 }
 
-// RenewLease extends only a still-valid lease owned by the matching execution generation.
+// FailAttempt atomically records an execution failure and either schedules retry or dead-letters it.
+func (s *Store) FailAttempt(ctx context.Context, id, worker string, generation int64, summary string, retryable bool, retryAt time.Time) error {
+	summary = sanitizeFailure(summary)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var attempts, maxAttempts int
+	err = tx.QueryRow(ctx, `SELECT j.attempts,j.max_attempts FROM jobs j JOIN job_attempts a ON a.job_id=j.id AND a.generation=j.generation WHERE j.id=$1 AND j.worker_id=$2 AND j.generation=$3 AND j.status='running' AND j.lease_expires_at>now() AND a.worker_id=$2 AND a.status='running' FOR UPDATE OF j,a`, id, worker, generation).Scan(&attempts, &maxAttempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	retrying := retryable && attempts < maxAttempts
+	jobStatus, attemptStatus := "dead_lettered", "dead_lettered"
+	if retrying {
+		jobStatus, attemptStatus = "retry_wait", "retry_wait"
+		var future bool
+		if retryAt.IsZero() {
+			return errors.New("retry time must be in the future")
+		}
+		if err = tx.QueryRow(ctx, `SELECT $1::timestamptz>now()`, retryAt.UTC()).Scan(&future); err != nil {
+			return err
+		}
+		if !future {
+			return errors.New("retry time must be in the future")
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE jobs SET status=$4,run_at=CASE WHEN $4='retry_wait' THEN $5 ELSE run_at END,worker_id=NULL,lease_expires_at=NULL,error_summary=$6,completed_at=CASE WHEN $4='dead_lettered' THEN now() ELSE NULL END,updated_at=now() WHERE id=$1 AND worker_id=$2 AND generation=$3 AND status='running' AND lease_expires_at>now()`, id, worker, generation, jobStatus, retryAt.UTC(), summary)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrNotFound
+	}
+	tag, err = tx.Exec(ctx, `UPDATE job_attempts SET status=$4,error_summary=$5,finished_at=now() WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND status='running'`, id, generation, worker, attemptStatus, summary)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
+}
+
+func sanitizeFailure(s string) string {
+	const max = 1000
+	var b strings.Builder
+	for _, r := range s {
+		if r >= 0x20 && r != 0x7f {
+			if b.Len()+len(string(r)) > max {
+				break
+			}
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func (s *Store) RenewLease(ctx context.Context, id, worker string, generation int64, lease time.Duration) error {
 	if lease <= 0 {
 		return errors.New("lease duration must be positive")
