@@ -258,8 +258,8 @@ git diff --check
 Security scans:
 
 ```sh
-go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --no-git --redact --exit-code 1
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --config .gitleaks.toml --redact --exit-code 1
 ```
 
 PostgreSQL integration tests use `GOQUEUE_TEST_DATABASE_URL`; locally they skip if unset. CI sets `GOQUEUE_REQUIRE_INTEGRATION=1`, migrates a PostgreSQL service, and runs them. Linux CI runs `go test -race -count=1 ./...`; native Windows race testing is not claimed. CI also runs govulncheck and Gitleaks. Coverage has not been measured.

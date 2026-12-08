@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Reviewed generic-api-key false positive in documentation (historical README security-policy wording; no credential present)."
+commits = ["a96d2fa4ef40d853782fd0d25d51f488c4b62634"]
+paths = ["README.md"]
