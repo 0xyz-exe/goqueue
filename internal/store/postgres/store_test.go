@@ -240,6 +240,56 @@ func TestConcurrentClaimsNeverReturnTheSameJob(t *testing.T) {
 	}
 }
 
+func TestRenewLeaseRequiresCurrentLiveOwnership(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "renew-lease-" + time.Now().UTC().Format("20060102150405.000000000")
+	worker := queue + "-worker"
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id=$1`, worker)
+	}()
+	job, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.Claim(ctx, worker, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation, time.Minute); err != nil {
+		t.Fatalf("valid renewal: %v", err)
+	}
+	if err = store.RenewLease(ctx, job.ID, "stale-worker", claimed.Generation, time.Minute); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale owner renewal: %v", err)
+	}
+	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation-1, time.Minute); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale generation renewal: %v", err)
+	}
+	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET lease_expires_at=now()-interval '1 second' WHERE id=$1`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation, time.Minute); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired lease renewal: %v", err)
+	}
+	if _, err = store.Claim(ctx, worker+"-next", time.Minute); err != nil {
+		t.Fatalf("expired job recovery claim: %v", err)
+	}
+	if err = store.RenewLease(ctx, job.ID, worker, claimed.Generation, time.Minute); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old generation renewal after reclaim: %v", err)
+	}
+}
+
 func TestCompleteIsAtomicAndFenced(t *testing.T) {
 	dsn := integrationDSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

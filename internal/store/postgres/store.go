@@ -243,6 +243,22 @@ func (s *Store) Claim(ctx context.Context, worker string, lease time.Duration) (
 	}
 	return j, nil
 }
+
+// RenewLease extends only a still-valid lease owned by the matching execution generation.
+func (s *Store) RenewLease(ctx context.Context, id, worker string, generation int64, lease time.Duration) error {
+	if lease <= 0 {
+		return errors.New("lease duration must be positive")
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE jobs SET lease_expires_at=now()+$4::interval,updated_at=now() WHERE id=$1 AND worker_id=$2 AND generation=$3 AND status='running' AND lease_expires_at>now()`, id, worker, generation, fmt.Sprintf("%f seconds", lease.Seconds()))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) Complete(ctx context.Context, id, worker string, generation int64, result json.RawMessage) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
