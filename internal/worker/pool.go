@@ -17,6 +17,20 @@ var ErrQueueFull = errors.New("worker queue is full")
 type Handler interface {
 	Handle(context.Context, []byte) error
 }
+type HandlerFunc func(context.Context, []byte) error
+
+func (f HandlerFunc) Handle(ctx context.Context, payload []byte) error { return f(ctx, payload) }
+
+type RetryableError struct{ Err error }
+
+func (e RetryableError) Error() string { return e.Err.Error() }
+func (e RetryableError) Unwrap() error { return e.Err }
+
+type PermanentError struct{ Err error }
+
+func (e PermanentError) Error() string { return e.Err.Error() }
+func (e PermanentError) Unwrap() error { return e.Err }
+
 type Registry struct {
 	mu       sync.RWMutex
 	handlers map[string]Handler

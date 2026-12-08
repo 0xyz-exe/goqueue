@@ -20,7 +20,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: goqueue serve|migrate")
+		log.Fatal("usage: goqueue serve|worker|migrate")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -32,6 +32,11 @@ func main() {
 	case "migrate":
 		if err := migrate(ctx, dsn); err != nil {
 			log.Fatal(err)
+		}
+	case "worker":
+		if err := runWorker(ctx, os.Args[2:]); err != nil {
+			log.Print(err)
+			os.Exit(1)
 		}
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)

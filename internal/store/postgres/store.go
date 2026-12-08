@@ -212,6 +212,20 @@ func (s *Store) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 	return out, rows.Err()
 }
 func (s *Store) Claim(ctx context.Context, worker string, lease time.Duration) (Job, error) {
+	return s.claim(ctx, worker, lease, "")
+}
+
+func (s *Store) ClaimQueue(ctx context.Context, worker string, lease time.Duration, queue string) (Job, error) {
+	if queue == "" {
+		return Job{}, errors.New("queue is required")
+	}
+	return s.claim(ctx, worker, lease, queue)
+}
+
+func (s *Store) claim(ctx context.Context, worker string, lease time.Duration, queue string) (Job, error) {
+	if worker == "" || lease <= 0 {
+		return Job{}, errors.New("worker identity and positive lease required")
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Job{}, err
@@ -221,7 +235,7 @@ func (s *Store) Claim(ctx context.Context, worker string, lease time.Duration) (
 		return Job{}, err
 	}
 	var j Job
-	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND j.attempts<j.max_attempts AND ((j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now()) OR (j.status='running' AND j.lease_expires_at<=now())) ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.queue_id,j.task_type,j.payload,j.status,j.priority,j.attempts,j.max_attempts,j.run_at,j.created_at,j.generation FROM jobs j JOIN queues q ON q.id=j.queue_id WHERE q.paused=false AND ($1='' OR q.id=$1) AND j.attempts<j.max_attempts AND ((j.status IN ('pending','scheduled','retry_wait') AND j.run_at<=now()) OR (j.status='running' AND j.lease_expires_at<=now())) ORDER BY j.priority DESC,j.run_at,j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, queue).Scan(&j.ID, &j.Queue, &j.TaskType, &j.Payload, &j.Status, &j.Priority, &j.Attempts, &j.MaxAttempts, &j.RunAt, &j.CreatedAt, &j.Generation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, pgx.ErrNoRows
 	}

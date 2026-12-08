@@ -49,7 +49,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go run ./cmd/goqueue migrate
-      - run: go test -count=1 -v ./internal/store/postgres
+      - run: go test -count=1 -v ./internal/store/postgres ./internal/worker
 
   race:
     runs-on: ubuntu-latest
