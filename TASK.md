@@ -1,6 +1,6 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Published code evidence through `main` commit `36094b972f728fc68505eef7f944c6e37ef0bcc5`, CI run 47998229895.
+Updated: 2026-12-08. Published code evidence through `main` commit `100f549618e5c63137b026f273c7543fd5840334`, CI run [48002718756](https://github.com/0xyz-exe/goqueue/actions/runs/48002718756). This ledger update will trigger a documentation-only CI run.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.
