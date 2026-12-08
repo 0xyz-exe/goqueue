@@ -137,6 +137,50 @@ func TestClaimSkipsJobsAtMaximumAttempts(t *testing.T) {
 	}
 }
 
+func TestClaimRespectsScheduleAndQueuePause(t *testing.T) {
+	dsn := integrationDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	queue := "claim-eligibility-" + time.Now().UTC().Format("20060102150405.000000000")
+	if err = store.CreateQueue(ctx, queue, 3); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM jobs WHERE queue_id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM queues WHERE id=$1`, queue)
+		_, _ = store.pool.Exec(context.Background(), `DELETE FROM workers WHERE id=$1`, queue+"-worker")
+	}()
+	job, _, err := store.Submit(ctx, Submit{Queue: queue, TaskType: "test", Payload: json.RawMessage(`{}`), MaxAttempts: 3, RunAt: time.Now().UTC().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := queue + "-worker"
+	if _, err = store.Claim(ctx, worker, time.Minute); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("future scheduled job claimed: %v", err)
+	}
+	if _, err = store.pool.Exec(ctx, `UPDATE jobs SET run_at=now()-interval '1 second',status='pending' WHERE id=$1`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.SetPaused(ctx, queue, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Claim(ctx, worker, time.Minute); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("paused queue job claimed: %v", err)
+	}
+	if err = store.SetPaused(ctx, queue, false); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.Claim(ctx, worker, time.Minute)
+	if err != nil || claimed.ID != job.ID {
+		t.Fatalf("resumed queue: job=%+v err=%v", claimed, err)
+	}
+}
+
 func TestConcurrentClaimsNeverReturnTheSameJob(t *testing.T) {
 	dsn := integrationDSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
