@@ -46,3 +46,6 @@ Updated: 2026-12-08. Code checkpoint `8cca58fe907d3cb976ed29acdf6f7eee842a7123` 
 
 ## Deferred roadmap
 M3 scheduler; M4 DAG workflows; M5 operational dashboard/SSE; M6 SDK/CLI/OpenAPI/Compose/runbooks; M7 security, reliability, E2E, performance; M8 screenshots and release assessment. Project remains experimental and not production-ready.
+
+## CI maintenance checkpoint
+- Replaced `actions/checkout@v4` and `actions/setup-go@v5` (both emitted Node.js 20 runtime warnings) with official Node.js 24 action releases, pinned to immutable commits: checkout v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) and setup-go v7.1.0 (`d8cbb8045d7f43706b9177cceb36c1f91a6644d5`). CI verification for this workflow change is pending.
