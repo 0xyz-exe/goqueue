@@ -1,0 +1,80 @@
+name: Dashboard E2E and screenshots
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: goqueue
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: goqueue_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U goqueue -d goqueue_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://goqueue:ci-only-password@localhost:5432/goqueue_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: go run ./cmd/goqueue migrate
+      - name: Seed sanitized PostgreSQL demo rows
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO queues(id,max_attempts) VALUES ('demo',5);
+          INSERT INTO workers(id) VALUES ('demo-worker');
+          INSERT INTO jobs(id,queue_id,task_type,payload,payload_hash,status,attempts,max_attempts)
+          VALUES
+            ('00000000-0000-4000-8000-000000000001','demo','demo-completed','{"demo":true}'::jsonb,decode(repeat('01',32),'hex'),'completed',1,5),
+            ('00000000-0000-4000-8000-000000000002','demo','demo-pending','{"demo":true}'::jsonb,decode(repeat('02',32),'hex'),'pending',0,5),
+            ('00000000-0000-4000-8000-000000000003','demo','json.transform','{"demo":true}'::jsonb,decode(repeat('03',32),'hex'),'pending',0,5);
+          SQL
+      - run: go build -o goqueue ./cmd/goqueue
+      - name: Start application and wait for readiness
+        run: |
+          openssl rand -hex 32 > "$RUNNER_TEMP/goqueue-api-key"
+          chmod 600 "$RUNNER_TEMP/goqueue-api-key"
+          (GOQUEUE_API_KEY="$(cat "$RUNNER_TEMP/goqueue-api-key")" ./goqueue serve -addr 127.0.0.1:8080) > /tmp/goqueue.log 2>&1 & echo $! > /tmp/goqueue.pid
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/readyz > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/goqueue.log
+          exit 1
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run browser verification
+        run: npm run test:e2e
+        env:
+          GOQUEUE_API_KEY: ${{ runner.temp }}/goqueue-api-key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: goqueue-dashboard-screenshots
+          path: docs/screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Stop application
+        if: always()
+        run: if [ -f /tmp/goqueue.pid ]; then kill "$(cat /tmp/goqueue.pid)" || true; fi

@@ -5,3 +5,6 @@ coverage.out
 .DS_Store
 .vscode/
 .idea/
+node_modules/
+playwright-report/
+test-results/

@@ -42,6 +42,37 @@ type Job struct {
 	WorkerID    *string         `json:"worker_id,omitempty"`
 	Generation  int64           `json:"generation"`
 }
+type DashboardStats struct {
+	Queues        int            `json:"queues"`
+	JobsByState   map[string]int `json:"jobs_by_state"`
+	ActiveWorkers int            `json:"active_workers"`
+}
+
+func (s *Store) DashboardStats(ctx context.Context) (DashboardStats, error) {
+	stats := DashboardStats{JobsByState: make(map[string]int)}
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM queues`).Scan(&stats.Queues); err != nil {
+		return stats, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT status,count(*) FROM jobs GROUP BY status`)
+	if err != nil {
+		return stats, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var state string
+		var count int
+		if err = rows.Scan(&state, &count); err != nil {
+			return stats, err
+		}
+		stats.JobsByState[state] = count
+	}
+	if err = rows.Err(); err != nil {
+		return stats, err
+	}
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM workers WHERE last_heartbeat_at > now()-interval '30 seconds'`).Scan(&stats.ActiveWorkers)
+	return stats, err
+}
+
 type Attempt struct {
 	Generation   int64      `json:"generation"`
 	WorkerID     string     `json:"worker_id"`

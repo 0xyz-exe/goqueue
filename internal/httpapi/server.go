@@ -2,19 +2,26 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/0xyz-exe/goqueue/internal/store/postgres"
 )
 
 type Store interface {
 	Ping(context.Context) error
+	DashboardStats(context.Context) (postgres.DashboardStats, error)
 	CreateQueue(context.Context, string, int) error
 	ListQueues(context.Context) ([]map[string]any, error)
 	SetPaused(context.Context, string, bool) error
@@ -29,10 +36,120 @@ type Server struct {
 	key   string
 }
 
+//go:embed dashboard.html
+var dashboardHTML string
+
+//go:embed dashboard.css
+var dashboardCSS string
+
+var dashboard = template.Must(template.New("dashboard").Parse(dashboardHTML))
+var dashboardAssets = map[string]string{"/assets/dashboard.css": dashboardCSS}
+
+func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
+	content, ok := dashboardAssets[r.URL.Path]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = io.WriteString(w, content)
+}
+
+type dashboardCard struct {
+	Name  string
+	Count int
+}
+type dashboardBar struct {
+	Name          string
+	Count, Height int
+}
+type dashboardQueue struct {
+	ID     string
+	Paused bool
+}
+type DashboardData struct {
+	Cards               []dashboardCard
+	Bars                []dashboardBar
+	Queues              []dashboardQueue
+	Jobs                []postgres.Job
+	QueueCount, Workers int
+}
+
+func (s *Server) dashboardPage(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	stats, err := s.store.DashboardStats(ctx)
+	if err != nil {
+		writeError(w, 500, "internal_error", "dashboard data unavailable")
+		return
+	}
+	queues, err := s.store.ListQueues(ctx)
+	if err != nil {
+		writeError(w, 500, "internal_error", "dashboard data unavailable")
+		return
+	}
+	jobs, err := s.store.ListJobs(ctx, 8, 0)
+	if err != nil {
+		writeError(w, 500, "internal_error", "dashboard data unavailable")
+		return
+	}
+	data := DashboardData{QueueCount: stats.Queues, Workers: stats.ActiveWorkers, Jobs: jobs}
+	states := []string{"pending", "scheduled", "running", "retry_wait", "completed", "failed", "dead_lettered"}
+	total := 0
+	for _, count := range stats.JobsByState {
+		total += count
+	}
+	data.Cards = append(data.Cards, dashboardCard{"total jobs", total})
+	for _, name := range states {
+		count := stats.JobsByState[name]
+		display := name
+		if name == "retry_wait" {
+			display = "retry wait"
+		}
+		if name == "dead_lettered" {
+			display = "dead letter"
+		}
+		data.Cards = append(data.Cards, dashboardCard{display, count})
+		if count > 0 {
+			data.Bars = append(data.Bars, dashboardBar{display, count, count})
+		}
+	}
+	for _, row := range queues {
+		id, _ := row["id"].(string)
+		paused, _ := row["paused"].(bool)
+		data.Queues = append(data.Queues, dashboardQueue{id, paused})
+	}
+	max := 1
+	for _, b := range data.Bars {
+		if b.Count > max {
+			max = b.Count
+		}
+	}
+	for i := range data.Bars {
+		data.Bars[i].Height = maxInt(5, data.Bars[i].Count*100/max)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if err := dashboard.Execute(w, data); err != nil {
+		return
+	}
+}
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
 func New(store Store, key string) http.Handler {
 	s := &Server{store: store, key: key}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", s.health)
+	m.HandleFunc("GET /assets/", s.asset)
+	m.HandleFunc("GET /login", s.loginPage)
+	m.HandleFunc("POST /login", s.login)
+	m.HandleFunc("GET /dashboard", s.dashboardAuth(s.dashboardPage))
+	m.HandleFunc("GET /dashboard/", s.dashboardAuth(s.dashboardPage))
 	m.HandleFunc("GET /readyz", s.ready)
 	m.HandleFunc("/api/v1/", s.auth(s.api))
 	return m
@@ -60,6 +177,67 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+func (s *Server) dashboardAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.validSession(r) {
+			next(w, r)
+			return
+		}
+		if got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "); len(s.key) >= 32 && subtle.ConstantTimeCompare([]byte(got), []byte(s.key)) == 1 {
+			next(w, r)
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+}
+func (s *Server) validSession(r *http.Request) bool {
+	c, err := r.Cookie("gq_session")
+	if err != nil || len(s.key) < 32 {
+		return false
+	}
+	parts := strings.Split(c.Value, ".")
+	if len(parts) != 2 {
+		return false
+	}
+	issued, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || time.Since(time.Unix(issued, 0)) < 0 || time.Since(time.Unix(issued, 0)) > 12*time.Hour {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(s.key))
+	_, _ = mac.Write([]byte(parts[0]))
+	expected := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(parts[1])) == 1
+}
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>GoQueue · Sign in</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1018;color:#edf3fb;font:16px system-ui}form{width:min(340px,calc(100% - 40px));padding:28px;border:1px solid #263346;border-radius:14px;background:#111a27}label,input,button{display:block;width:100%;box-sizing:border-box;margin-top:12px}input,button{padding:11px;border-radius:7px;border:1px solid #34445a;background:#0b1018;color:#fff}button{cursor:pointer;background:#2865c7;border:0}p{color:#9babc0}</style><form method="post" action="/login"><h1>GoQueue</h1><p>Sign in with the configured API key.</p><label for="key">API key</label><input id="key" name="key" type="password" autocomplete="current-password" required><button>Sign in</button></form></html>`)
+}
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	origin := r.Header.Get("Origin")
+	expectedOrigin := "http://" + r.Host
+	if r.TLS != nil {
+		expectedOrigin = "https://" + r.Host
+	}
+	if origin == "" || origin != expectedOrigin {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if s.key == "" || len(s.key) < 32 {
+		writeError(w, 503, "auth_unconfigured", "Dashboard authentication is not configured")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil || len(r.Form.Get("key")) > 256 || subtle.ConstantTimeCompare([]byte(r.Form.Get("key")), []byte(s.key)) != 1 {
+		http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+		return
+	}
+	stamp := strconv.FormatInt(time.Now().Unix(), 10)
+	mac := hmac.New(sha256.New, []byte(s.key))
+	_, _ = mac.Write([]byte(stamp))
+	http.SetCookie(w, &http.Cookie{Name: "gq_session", Value: stamp + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 43200})
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	switch {

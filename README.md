@@ -20,6 +20,7 @@ GoQueue has a versioned HTTP API for submitting jobs and managing queues, a Post
 - Durable retry eligibility, attempt exhaustion, dead-letter transitions, and bounded recovery of expired leases.
 - Authenticated REST API; bounded request bodies and pagination inputs.
 - Health and database-readiness endpoints.
+- Authenticated responsive Go HTML overview with PostgreSQL-backed job-state totals, queue list, recent jobs, active worker heartbeats, and dark/light theme toggle. Dashboard currently supports overview only; management actions and detail pages are not implemented.
 
 The shipped worker command currently registers only `json.transform`; it validates JSON and otherwise performs no transformation. The runtime has a Go handler registry, but there is no supported public extension API or CLI option for registering application handlers.
 
@@ -284,9 +285,9 @@ See [SECURITY.md](SECURITY.md) for the current security policy and outstanding c
 | M5 — Dashboard and SSE | Operational UI and live updates | Planned |
 | M6 — SDK, CLI, deployment | Public SDK, CLI, OpenAPI, Docker, runbooks | Planned |
 | M7 — Engineering hardening | Security scans, process reliability, E2E, accessibility, performance | In progress; dependency and secret scanning run in CI, broader requirements pending |
-| M8 — Documentation and screenshots | Final docs and real application screenshots | In progress; README exists, dashboard/screenshots pending |
+| M8 — Documentation and screenshots | Final docs and real application screenshots | In progress; overview dashboard exists locally, browser verification and screenshots pending |
 
-Other gaps: broad independent-worker verification, process-level crash recovery, bounded exit for non-cooperative handlers, database interruption/ambiguous-commit tests, comprehensive API authorization, restart persistence proof, and remaining M0/M1 acceptance. No dashboard exists, so there are no application screenshots; no mock screenshots are used. The project is not production-ready.
+Other gaps: broad independent-worker verification, process-level crash recovery, bounded exit for non-cooperative handlers, database interruption/ambiguous-commit tests, comprehensive API authorization, restart persistence proof, remaining M0/M1 acceptance, dashboard browser verification, and authentic application screenshots. The dashboard is overview-only; management/detail pages, screenshot gallery, and release-readiness verification remain pending. The project is not production-ready.
 
 ## Contributing
 
