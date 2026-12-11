@@ -1,15 +1,20 @@
 # GoQueue Task Ledger
 
-Updated: 2026-12-08. Current published HEAD `8d9539879fbe95f1d899562c4d38a74c639d99f0`; exact-head CI [48048736444](https://github.com/0xyz-exe/goqueue/actions/runs/48048736444) passed PostgreSQL integration and Linux race but failed quality because govulncheck v1.1.4 panicked under Go 1.27.4 (`unexpected expr: *ast.KeyValueExpr`). Replaced with pinned govulncheck v1.10.0; module metadata confirms upstream tag, `GoVersion: 1.26.0`; Windows/Go 1.27.4 source scan completed with `No vulnerabilities found.` Isolated required vulnerability and secret scans into independent CI jobs. Gitleaks v8.30.1 full-history local scan first caught a reviewed generic-api-key false positive in historical README security-policy wording; `.gitleaks.toml` narrowly allows only that commit/path and redacted rescan reported `no leaks found`. Local Go 1.27.4 tests, vet, module verification, and build pass. New CI verification pending. M0–M2 remain incomplete.
+Historical checkpoint (2026-12-08). Then-published HEAD `8d9539879fbe95f1d899562c4d38a74c639d99f0`; exact-head CI [48048736444](https://github.com/0xyz-exe/goqueue/actions/runs/48048736444) passed PostgreSQL integration and Linux race but failed quality because govulncheck v1.1.4 panicked under Go 1.27.4 (`unexpected expr: *ast.KeyValueExpr`). Replaced with pinned govulncheck v1.10.0; module metadata confirms upstream tag, `GoVersion: 1.26.0`; Windows/Go 1.27.4 source scan completed with `No vulnerabilities found.` Isolated required vulnerability and secret scans into independent CI jobs. Gitleaks v8.30.1 full-history local scan first caught a reviewed generic-api-key false positive in historical README security-policy wording; `.gitleaks.toml` narrowly allows only that commit/path and redacted rescan reported `no leaks found`. Local Go 1.27.4 tests, vet, module verification, and build pass. New CI verification pending. M0–M2 remain incomplete.
 
-## Dashboard slice in progress
+## Latest recorded verification (2026-12-11)
+
+- Reviewed main baseline `a81ddc429ed5c1b9158c65e1716b4cf07bcbafcb`: [CI #48466643248](https://github.com/0xyz-exe/goqueue/actions/runs/48466643248) and [dashboard E2E #48466643417](https://github.com/0xyz-exe/goqueue/actions/runs/48466643417) passed. Five verified original screenshot files from the latter are included in the README gallery.
+- Prior checkpoints below are historical; no release or production acceptance is claimed.
+
+## Dashboard slice — historical development notes
 - Added PostgreSQL-backed aggregate counts for queues, job states, and worker heartbeats; authenticated Go HTML overview; responsive dark/light styling; signed HttpOnly SameSite session cookie; bounded login request; regression tests; Playwright browser suite; hosted PostgreSQL E2E and screenshot-artifact workflow with sanitized synthetic fixtures.
 - Local checks passed: `go fmt ./...`, `go test -count=1 ./...`, `go vet ./...`, `go mod verify`, `go build ./...`, `git diff --check`, `npm ci`, `npm audit`, Playwright test discovery, and `actionlint` on both workflows. PostgreSQL integration and actual browser execution await hosted Actions.
 - Dashboard supports overview only; no job submission/detail/attempt, DLQ, or worker browsing UI. Screenshots/README embeds and remote publication still pending. Do not claim delivery complete.
 - Workflow currently runs on push, pull request, and manual dispatch; screenshot artifact uses pinned upload-artifact v4.6.2. Demo DB credentials are isolated synthetic CI-only values, not secrets.
 
-## Published baseline
-- Existing remote `main` is `54bb7353a6b6b59ff6c7d3ea3e124e245673e961`; last verified exact-head CI run [48052507488](https://github.com/0xyz-exe/goqueue/actions/runs/48052507488) passed all five jobs. Dashboard work is not yet committed or verified remotely.
+## Historical published baseline
+- At that checkpoint, remote `main` was `54bb7353a6b6b59ff6c7d3ea3e124e245673e961`; last verified exact-head CI run [48052507488](https://github.com/0xyz-exe/goqueue/actions/runs/48052507488) passed all five jobs. Dashboard work is not yet committed or verified remotely.
 
 ## Implemented and verified
 - Foundation documentation, initial Goose migration, pgx-backed store, authenticated REST API, and bounded in-memory worker pool committed in `b659a245cb3bfba373f8a44b3a5cbf1bf47555d6`.

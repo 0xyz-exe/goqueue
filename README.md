@@ -4,9 +4,30 @@
 
 GoQueue is a self-hosted, PostgreSQL-backed job queue written in Go. It provides durable job storage, bounded worker execution, lease-based ownership, durable retries, and expired-lease recovery. The project is under active development toward distributed scheduling and task orchestration; it is **not production-ready**.
 
+Project verification and limitations: [Engineering status](docs/ENGINEERING-STATUS.md) · [Security policy](SECURITY.md).
+
 ## Status
 
 The durable worker and expired-lease recovery have PostgreSQL-backed CI coverage, including Linux race tests. The project still lacks DLQ replay, process-crash recovery tests, broad multi-runtime verification, and several other product milestones. See the [verified task ledger](TASK.md) for exact scope and evidence.
+
+## Dashboard screenshots
+
+Original Playwright captures from [CI #48466643417](https://github.com/0xyz-exe/goqueue/actions/runs/48466643417), showing synthetic demonstration data in a disposable PostgreSQL database (not a production deployment).
+
+![Dark dashboard overview](docs/screenshots/01-overview-dark.png)
+
+<details>
+<summary>Light mode, login and mobile views</summary>
+
+![Light dashboard overview](docs/screenshots/02-overview-light.png)
+
+![Dashboard sign-in](docs/screenshots/03-login.png)
+
+| Mobile dark | Mobile light |
+| --- | --- |
+| <img src="docs/screenshots/04-mobile-dark.png" alt="Mobile dark overview" width="260" /> | <img src="docs/screenshots/05-mobile-light.png" alt="Mobile light overview" width="260" /> |
+
+</details>
 
 ## Overview and implemented features
 
@@ -265,7 +286,7 @@ go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --config .gi
 
 PostgreSQL integration tests use `GOQUEUE_TEST_DATABASE_URL`; locally they skip if unset. CI sets `GOQUEUE_REQUIRE_INTEGRATION=1`, migrates a PostgreSQL service, and runs them. Linux CI runs `go test -race -count=1 ./...`; native Windows race testing is not claimed. CI also runs govulncheck and Gitleaks. Coverage has not been measured.
 
-Latest exact-head verification: [CI run 48045582071](https://github.com/0xyz-exe/goqueue/actions/runs/48045582071) passed on `47c7b842f55ea082433803669cdacdf55e3494e5`; it passed quality, PostgreSQL integration, and race. The action upgrades removed the Node.js 20 deprecation annotation.
+Latest recorded implementation verification: [CI #48466643248](https://github.com/0xyz-exe/goqueue/actions/runs/48466643248) and [dashboard E2E #48466643417](https://github.com/0xyz-exe/goqueue/actions/runs/48466643417) both passed on `a81ddc429ed5c1b9158c65e1716b4cf07bcbafcb`.
 
 ## Security model
 
@@ -285,9 +306,9 @@ See [SECURITY.md](SECURITY.md) for the current security policy and outstanding c
 | M5 — Dashboard and SSE | Operational UI and live updates | Planned |
 | M6 — SDK, CLI, deployment | Public SDK, CLI, OpenAPI, Docker, runbooks | Planned |
 | M7 — Engineering hardening | Security scans, process reliability, E2E, accessibility, performance | In progress; dependency and secret scanning run in CI, broader requirements pending |
-| M8 — Documentation and screenshots | Final docs and real application screenshots | In progress; overview dashboard exists locally, browser verification and screenshots pending |
+| M8 — Documentation and screenshots | Final docs and real application screenshots | In progress; overview dashboard published; CI browser verification passed and five screenshot captures are included |
 
-Other gaps: broad independent-worker verification, process-level crash recovery, bounded exit for non-cooperative handlers, database interruption/ambiguous-commit tests, comprehensive API authorization, restart persistence proof, remaining M0/M1 acceptance, dashboard browser verification, and authentic application screenshots. The dashboard is overview-only; management/detail pages, screenshot gallery, and release-readiness verification remain pending. The project is not production-ready.
+Other gaps: broad independent-worker verification, process-level crash recovery, bounded exit for non-cooperative handlers, database interruption/ambiguous-commit tests, comprehensive API authorization, restart persistence proof, remaining M0/M1 acceptance, broader dashboard browser coverage. The dashboard is overview-only; management/detail pages and release-readiness verification remain pending. The project is not production-ready.
 
 ## Contributing
 
