@@ -1,6 +1,6 @@
 # GoQueue
 
-[![CI](https://github.com/0xyz-exe/goqueue/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0xyz-exe/goqueue/actions/workflows/ci.yml) [![Go 1.27.4](https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go)](https://go.dev/dl/) [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-backed-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/) [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Development status](https://img.shields.io/badge/status-active%20development-orange)](TASK.md)
+[![CI](https://github.com/0xyz-exe/goqueue/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0xyz-exe/goqueue/actions/workflows/ci.yml) [![Go 1.27.5](https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go)](https://go.dev/dl/) [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-backed-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/) [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Development status](https://img.shields.io/badge/status-active%20development-orange)](TASK.md)
 
 GoQueue is a self-hosted, PostgreSQL-backed job queue written in Go. It provides durable job storage, bounded worker execution, lease-based ownership, durable retries, and expired-lease recovery. The project is under active development toward distributed scheduling and task orchestration; it is **not production-ready**.
 
@@ -94,7 +94,7 @@ Delivery is **at least once**, not exactly once. Idempotency prevents duplicate 
 
 ## Technology stack
 
-- Go `1.27.4` (`go.mod` directive)
+- Go `1.27.5` (`go.mod` directive)
 - PostgreSQL with `pgx/v5`
 - Goose SQL migrations
 - Go `net/http`, standard `flag`, `log/slog`
@@ -102,7 +102,7 @@ Delivery is **at least once**, not exactly once. Idempotency prevents duplicate 
 
 ## Prerequisites
 
-- Go 1.27.4 or a compatible toolchain honoring the `go.mod` directive.
+- Go 1.27.5 or a compatible toolchain honoring the `go.mod` directive.
 - PostgreSQL accessible to API/worker. CI uses PostgreSQL 17.6; other versions are not certified here.
 - Git.
 

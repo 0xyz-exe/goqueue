@@ -1,7 +1,7 @@
 # Security Policy
 
 ## Current status
-GoQueue is an early development project with a bearer-key-protected REST API and PostgreSQL-backed worker. It uses a single shared API key; scoped authorization, rate limiting, and independent security review are not implemented. CI runs govulncheck and Gitleaks. The latest scan reported no Go vulnerabilities or detected secrets; these checks do not constitute a security audit. Do not expose it directly to untrusted networks or submit sensitive data. No production deployment is claimed.
+GoQueue is an early development project with a bearer-key-protected REST API and PostgreSQL-backed worker. It uses a single shared API key; scoped authorization, rate limiting, and independent security review are not implemented. CI runs govulncheck and Gitleaks. CI run [48799371125](https://github.com/0xyz-exe/goqueue/actions/runs/48799371125) reported three Go 1.27.4 standard-library advisories (GO-2026-7052, GO-2026-7038, GO-2026-7037); `go.mod` now requires the reported fixed patch 1.27.5. Verify the new scan before claiming remediation; these checks do not constitute a security audit. Do not expose it directly to untrusted networks or submit sensitive data. No production deployment is claimed.
 
 ## Planned threat model
 Assets: job payloads/results, API credentials, database contents, worker ownership state. Principals: producers, administrators, workers, database operators. Boundaries: HTTP clients, task handlers, PostgreSQL, deployment network.

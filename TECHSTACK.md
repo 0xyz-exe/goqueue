@@ -2,7 +2,7 @@
 
 | Area | Choice | Status |
 |---|---|---|
-| Language | Go 1.27.4 | Configured in `go.mod`; local and CI checks pass |
+| Language | Go 1.27.5 | Patch upgrade in `go.mod`; see CI for verification |
 | HTTP | Go `net/http` | Implemented API server |
 | Persistence | PostgreSQL, `pgx/v5` | Implemented; CI integration-tested |
 | Migrations | Goose | Implemented under `migrations/` |

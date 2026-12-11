@@ -2,6 +2,11 @@
 
 Historical checkpoint (2026-12-08). Then-published HEAD `8d9539879fbe95f1d899562c4d38a74c639d99f0`; exact-head CI [48048736444](https://github.com/0xyz-exe/goqueue/actions/runs/48048736444) passed PostgreSQL integration and Linux race but failed quality because govulncheck v1.1.4 panicked under Go 1.27.4 (`unexpected expr: *ast.KeyValueExpr`). Replaced with pinned govulncheck v1.10.0; module metadata confirms upstream tag, `GoVersion: 1.26.0`; Windows/Go 1.27.4 source scan completed with `No vulnerabilities found.` Isolated required vulnerability and secret scans into independent CI jobs. Gitleaks v8.30.1 full-history local scan first caught a reviewed generic-api-key false positive in historical README security-policy wording; `.gitleaks.toml` narrowly allows only that commit/path and redacted rescan reported `no leaks found`. Local Go 1.27.4 tests, vet, module verification, and build pass. New CI verification pending. M0–M2 remain incomplete.
 
+## Security patch increment (2026-12-11)
+
+- [CI #48799371125](https://github.com/0xyz-exe/goqueue/actions/runs/48799371125) passed quality, PostgreSQL integration, race and secret scan but failed govulncheck on three standard-library advisories; [dashboard E2E #48799371148](https://github.com/0xyz-exe/goqueue/actions/runs/48799371148) passed.
+- Bump Go to 1.27.5, the fixed patch named in the scanner output. No suppression; exact-head verification pending.
+
 ## Latest recorded verification (2026-12-11)
 
 - Reviewed main baseline `a81ddc429ed5c1b9158c65e1716b4cf07bcbafcb`: [CI #48466643248](https://github.com/0xyz-exe/goqueue/actions/runs/48466643248) and [dashboard E2E #48466643417](https://github.com/0xyz-exe/goqueue/actions/runs/48466643417) passed. Five verified original screenshot files from the latter are included in the README gallery.
